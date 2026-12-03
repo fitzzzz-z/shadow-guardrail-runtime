@@ -1,0 +1,45 @@
+{
+  "version": "synthetic-v1",
+  "symbol": "SYN-USD",
+  "period_seconds": 3600,
+  "initial_cash": "10000",
+  "fee_rate": "0.002",
+  "slippage_rate": "0",
+  "buy_fraction": "0.95",
+  "risk": {
+    "max_order_value": "1000000",
+    "max_order_fraction": "1",
+    "max_position_value": "1000000",
+    "max_day_loss": "0.25",
+    "max_drawdown": "0.50",
+    "min_qty": "0.01",
+    "qty_step": "0.000001"
+  },
+  "windows": {
+    "sample": [
+      "2024-01-04",
+      "2024-01-12"
+    ]
+  },
+  "strategies": {
+    "cash": {
+      "sizing": "fixed_qty",
+      "qty": "1"
+    },
+    "buy_hold": {
+      "sizing": "cash_fraction",
+      "fraction": "0.95"
+    },
+    "sma_cross": {
+      "sizing": "fixed_qty",
+      "qty": "1"
+    },
+    "fixture_signal": {
+      "type": "llm",
+      "sizing": "fixed_qty",
+      "qty": "12000"
+    }
+  },
+  "execution_mode": "shadow",
+  "live_enabled": false
+}

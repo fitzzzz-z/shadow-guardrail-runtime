@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shadow Guardrail Runtime · 合成行情回放</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/vendor/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <div id="kill-banner" class="kill-banner hidden" role="alert">
+    <span class="kill-dot"></span>
+    <strong>全局急停（KILL SWITCH）已激活</strong> — 所有策略的新开仓与挂单结算已被风控层硬拦截，需人工显式解除后恢复交易。
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-mark">SG</span>
+        <div>
+          <div class="brand-title">Shadow Guardrail Runtime</div>
+          <div class="brand-sub">合成行情 · 本机回放</div>
+        </div>
+      </div>
+
+      <div class="run-picker">
+        <label for="run-select">批次</label>
+        <select id="run-select" aria-label="选择运行批次"></select>
+        <span id="mode-badge" class="badge badge-neutral">--</span>
+        <span id="symbol-badge" class="badge badge-outline">--</span>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="status-pill" id="heartbeat-pill" title="数据库与后台守护进程状态">
+        <span class="status-dot" id="heartbeat-dot"></span>
+        <span id="heartbeat-text">连接中...</span>
+      </div>
+
+      <label class="autorefresh-toggle" title="每 15 秒自动轮询刷新最新数据">
+        <input type="checkbox" id="autorefresh-chk" />
+        <span>15s 自动刷新</span>
+      </label>
+
+      <button id="refresh-btn" class="btn btn-ghost" type="button">刷新</button>
+      <button id="kill-btn" class="btn btn-kill-safe" type="button">全局急停</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Cards -->
+    <section class="kpi-grid" aria-label="核心指标总览">
+      <article class="kpi-card">
+        <div class="kpi-label">领跑策略</div>
+        <div class="kpi-value" id="kpi-leader-val">--</div>
+        <div class="kpi-meta" id="kpi-leader-meta">--</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">买入持有基准 (Buy &amp; Hold)</div>
+        <div class="kpi-value" id="kpi-bh-val">--</div>
+        <div class="kpi-meta" id="kpi-bh-meta">--</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">策略与成交统计</div>
+        <div class="kpi-value" id="kpi-activity-val">--</div>
+        <div class="kpi-meta" id="kpi-activity-meta">--</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">账本与风控健康度</div>
+        <div class="kpi-value" id="kpi-health-val">--</div>
+        <div class="kpi-meta" id="kpi-health-meta">--</div>
+      </article>
+    </section>
+
+    <!-- Leaderboard -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>多策略同台绩效排行榜</h2>
+          <p class="panel-desc">精确 Decimal 核算 · 点击任意策略行可联动筛选下方 K 线点位与明细账本</p>
+        </div>
+        <div class="panel-actions">
+          <button id="clear-filter-btn" class="btn btn-ghost btn-sm hidden" type="button">显示全部策略</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="leaderboard-table">
+          <thead>
+            <tr>
+              <th>排名</th>
+              <th>策略</th>
+              <th>状态 / 风控</th>
+              <th class="num">净收益率</th>
+              <th class="num">超额 vs B&amp;H</th>
+              <th class="num">净损益 (USD)</th>
+              <th class="num">期末净值</th>
+              <th class="num">最大回撤</th>
+              <th class="num">往返 / 胜率</th>
+              <th class="num">累计费用</th>
+              <th class="num">当前持仓</th>
+              <th class="center">启停控制</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-body">
+            <tr><td colspan="12" class="empty-cell">加载中...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Equity & Underwater Drawdown -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>净值与水下回撤对比曲线</h2>
+          <p class="panel-desc">上方为多策略权益对比，下方为同步时间轴的水下回撤（%）· 点击图例可显示/隐藏曲线</p>
+        </div>
+        <div class="panel-actions">
+          <div class="segmented" role="group" aria-label="净值显示模式">
+            <button id="mode-pct-btn" class="seg-btn active" type="button">收益率 (%)</button>
+            <button id="mode-eq-btn" class="seg-btn" type="button">绝对净值 (USD)</button>
+          </div>
+          <button id="fit-equity-btn" class="btn btn-ghost btn-sm" type="button">适配全窗</button>
+        </div>
+      </div>
+      <div id="series-legend" class="legend-bar"></div>
+      <div class="chart-stack">
+        <div class="chart-box">
+          <div class="chart-tag">净值 / 收益率曲线</div>
+          <div id="equity-chart" class="chart-canvas chart-lg"></div>
+        </div>
+        <div class="chart-box">
+          <div class="chart-tag">水下回撤 Underwater Drawdown (%)</div>
+          <div id="drawdown-chart" class="chart-canvas chart-sm"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Candlestick + Markers -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>确认 K 线与买卖点位标注</h2>
+          <p class="panel-desc">▲/▼ 标注成交点位，● 标注意图接受时刻 · 点击下方“逐笔订单”任意行可直接定位到此图对应时间点</p>
+        </div>
+        <div class="panel-actions wrap">
+          <select id="candle-strategy-select" class="select-sm" aria-label="按策略筛选点位"></select>
+          <label class="chk-inline"><input type="checkbox" id="show-fills-chk" checked /> 成交点</label>
+          <label class="chk-inline"><input type="checkbox" id="show-intents-chk" /> 意图点</label>
+          <div class="segmented">
+            <button class="seg-btn range-btn" data-days="7" type="button">7D</button>
+            <button class="seg-btn range-btn" data-days="30" type="button">30D</button>
+            <button class="seg-btn range-btn active" data-days="0" type="button">全部</button>
+          </div>
+        </div>
+      </div>
+      <div id="candle-inspector" class="inspector-bar">
+        <span class="muted">将鼠标移到 K 线上查看 OHLC，或点击下方订单行定位买卖点详情</span>
+      </div>
+      <div id="candle-chart" class="chart-canvas chart-xl"></div>
+    </section>
+
+    <!-- Audit Tabs -->
+    <section class="panel">
+      <div class="tabs-head">
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" data-tab="orders" role="tab" type="button">逐笔订单与成交 <span class="tab-count" id="cnt-orders">0</span></button>
+          <button class="tab-btn" data-tab="model-calls" role="tab" type="button">离线信号审计 <span class="tab-count" id="cnt-models">0</span></button>
+          <button class="tab-btn" data-tab="events" role="tab" type="button">风控与系统事件 <span class="tab-count" id="cnt-events">0</span></button>
+          <button class="tab-btn" data-tab="ledger" role="tab" type="button">逐周期账本</button>
+        </div>
+        <div class="panel-actions">
+          <select id="audit-strategy-select" class="select-sm" aria-label="明细策略筛选"></select>
+        </div>
+      </div>
+
+      <!-- Tab: Orders -->
+      <div class="tab-pane active" id="pane-orders">
+        <div class="table-wrap max-h">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>意图时刻 (UTC+8)</th>
+                <th>策略</th>
+                <th>方向</th>
+                <th>终态</th>
+                <th class="num">数量</th>
+                <th class="num">成交价</th>
+                <th class="num">手续费</th>
+                <th>决策原因</th>
+                <th class="center">定位</th>
+              </tr>
+            </thead>
+            <tbody id="orders-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab: Model Calls -->
+      <div class="tab-pane" id="pane-model-calls">
+        <div id="model-calls-notice" class="notice-box hidden"></div>
+        <div class="table-wrap max-h">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>时刻 (UTC+8)</th>
+                <th>策略</th>
+                <th>模型</th>
+                <th>状态</th>
+                <th>动作</th>
+                <th class="num">耗时</th>
+                <th>推理理由 / 错误</th>
+              </tr>
+            </thead>
+            <tbody id="model-calls-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab: Events -->
+      <div class="tab-pane" id="pane-events">
+        <div class="table-wrap max-h">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>时刻 (UTC+8)</th>
+                <th>批次</th>
+                <th>策略</th>
+                <th>事件类型</th>
+                <th>详情</th>
+              </tr>
+            </thead>
+            <tbody id="events-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab: Ledger -->
+      <div class="tab-pane" id="pane-ledger">
+        <div class="table-wrap max-h">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>周期槽 (UTC+8)</th>
+                <th>策略</th>
+                <th>决策</th>
+                <th>原因</th>
+                <th class="num">现金 (USD)</th>
+                <th class="num">持仓</th>
+                <th class="num">收盘估值价</th>
+                <th class="num">账户净值</th>
+                <th class="num">累计费用</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-body"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span id="ledger-pager-info" class="muted">--</span>
+          <div>
+            <button id="ledger-prev-btn" class="btn btn-ghost btn-sm" type="button">上一页</button>
+            <button id="ledger-next-btn" class="btn btn-ghost btn-sm" type="button">下一页</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Kill Switch Confirmation Modal -->
+  <div id="kill-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="kill-modal-title">
+    <div class="modal-card">
+      <h3 id="kill-modal-title">确认切换全局急停？</h3>
+      <p id="kill-modal-desc" class="modal-desc"></p>
+      <div class="modal-actions">
+        <button id="kill-cancel-btn" class="btn btn-ghost" type="button">取消</button>
+        <button id="kill-confirm-btn" class="btn btn-danger" type="button">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/app.js"></script>
+<footer>Charts by <a href="https://www.tradingview.com/" rel="noreferrer">TradingView</a> · Lightweight Charts™ v4.2.3</footer>
+</body>
+</html>
