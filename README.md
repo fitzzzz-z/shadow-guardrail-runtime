@@ -1,5 +1,7 @@
 # Shadow-Mode AI Decision & Guardrail Runtime
 
+[![Tests](https://github.com/fitzzzz-z/shadow-guardrail-runtime/actions/workflows/tests.yml/badge.svg)](https://github.com/fitzzzz-z/shadow-guardrail-runtime/actions/workflows/tests.yml)
+
 当模型给出买入建议，谁检查仓位、决定能否成交，又如何复算结果？这个离线工程从一段合成行情出发，把策略建议、下一周期成交、风控拒绝和逐期账本放在同一个本地看板中。模型接口由确定性夹具驱动，整个回放可在断网时复验。
 
 ![固定种子 SYN-USD 回放的四策略比较](docs/dashboard.jpg)
